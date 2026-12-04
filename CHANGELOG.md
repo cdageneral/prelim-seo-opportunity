@@ -1,3 +1,17 @@
+# v7.584 — Client Projects list: checkboxes + bulk delete (2026-12-04)
+
+Wayne, on the Client Projects list view: *"can you create check boxes with bulk actions so i can delete multiple projects at once"*.
+
+- **List view** now has a checkbox on every row and a select-all box in the header. The select-all box shows a partial state when only some rows are ticked. Ticked rows are highlighted.
+- Ticking anything opens an action bar above the list: **"N selected · Clear selection · Delete selected"**. Delete asks for a confirmation first. The confirmation names the projects (the first five, then "and N more") and says the delete cannot be undone. Nothing is deleted until you confirm.
+- While it runs, the bar shows live progress: **"Deleting X of N"**, the project being deleted, a progress bar, and the time left, measured from the deletes already finished (elapsed time until the first one finishes). Deletes run one at a time through the existing per-project delete route, so each one goes through the same owner/admin check and writes the same activity-log row as a single delete.
+- If a delete is refused (no permission, or a server error), that project stays in the list, stays ticked, and the bar names it ("Deleted 2. Couldn't delete Geico — still selected").
+- **Search safety:** select-all ticks only the rows you can see. A project hidden by the search box is never deleted. Ticks are dropped when the search hides a row and when you switch to tile view.
+- **Who sees it:** while login enforcement is on, the checkboxes appear only for owners and admins, the same people the delete route allows. Tile view is unchanged. Single delete from the ⋯ menu is unchanged.
+- **Delete route (Const II.9):** `DELETE /api/projects/[id]` used to load the whole project row, every JSONB store included, just to put the client name in the activity log. It now reads only `clientName`. That matters now that bulk delete calls the route back to back on large projects.
+- Theme: on the selected-row tint, the domain line uses the secondary ink. Tertiary measured 2.25:1 in dark. The failure note is primary ink with a red dot, because red text on the tint was 4.31:1 in dark. The red Delete button uses the same pairing as the existing single-delete confirm (3.76:1 dark, 6.57:1 light).
+- Verified: `tsc` (project tsconfig, no target override) clean. Retained suite A/B against v7.583: 3,744 PASS vs 3,656, with **+69 new v7.584 checks**, zero new failures, same pre-existing FAIL set. The new checks cover source rules, the ETA helper, the REAL dashboard page rendered in jsdom in dark + light across 7 scenarios (tick/confirm/progress/delete, select-all under a search, a refused 403, cancel, non-admin vs admin, tile view, select/deselect all), and a real-Chrome contrast check of every new element in both themes. II.6a/II.6b: no panel metric, PDF section or client deliverable is touched. II.9 grep: the one query touched now names its column.
+
 # v7.583 — Scan stamp reads Month/Day/Year (2026-10-30)
 
 Wayne, on the synchrony.com project header showing `SCAN: 2026-08-10 · 22:16 UTC`: *"can you change the date format to be Month/Day/Year"*.

@@ -574,7 +574,13 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   if (authEnforced() && gate.user && !seesAllProjects(gate.user.role)) {
     return NextResponse.json({ error: 'Only owners and admins can delete a project' }, { status: 403 });
   }
-  const existing = await db.query.projects.findFirst({ where: eq(projects.id, params.id) });
+  // v7.584 (Const II.9): read only the name for the activity log — the bare
+  // findFirst pulled every JSONB store on the row just to log clientName, and
+  // bulk delete now calls this route back to back.
+  const existing = await db.query.projects.findFirst({
+    where:   eq(projects.id, params.id),
+    columns: { clientName: true },
+  });
   await db.delete(projects).where(eq(projects.id, params.id));
   if (existing) {
     await recordEvent(req, { action: 'project.delete', projectId: params.id, projectName: existing.clientName });

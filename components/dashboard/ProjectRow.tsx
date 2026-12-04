@@ -31,9 +31,20 @@ interface Props {
   project:  Project;
   onDelete: (id: string) => void;
   onRename: (id: string, newName: string) => void;
+  /** v7.584: bulk selection. When `onToggleSelect` is absent the row renders exactly as before (no checkbox column). */
+  selected?:       boolean;
+  onToggleSelect?: (id: string) => void;
 }
 
-export default function ProjectRow({ project, onDelete, onRename }: Props) {
+/** v7.584: the list grid, with or without the leading checkbox column. Shared with the dashboard header so columns line up. */
+export function projectRowGrid(selectable: boolean): string {
+  return selectable
+    ? 'grid-cols-[1.25rem_minmax(0,1fr)_auto] md:grid-cols-[1.25rem_minmax(0,3fr)_minmax(0,2fr)_5.5rem_5rem_2rem]'
+    : 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_5.5rem_5rem_2rem]';
+}
+
+export default function ProjectRow({ project, onDelete, onRename, selected = false, onToggleSelect }: Props) {
+  const selectable = typeof onToggleSelect === 'function';
   const [renaming, setRenaming]           = useState(false);
   const [newName, setNewName]             = useState(project.clientName);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -78,7 +89,23 @@ export default function ProjectRow({ project, onDelete, onRename }: Props) {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_5.5rem_5rem_2rem] items-center gap-3 px-4 py-3 border-b border-orbit-border last:border-b-0 hover:bg-orbit-muted/40 transition-colors">
+    <div
+      data-project-row={project.id}
+      className={`grid ${projectRowGrid(selectable)} items-center gap-3 px-4 py-3 border-b border-orbit-border last:border-b-0 transition-colors ${
+        selected ? 'bg-orbit-accent/10' : 'hover:bg-orbit-muted/40'
+      }`}
+    >
+      {/* v7.584: bulk-select checkbox */}
+      {selectable && (
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => onToggleSelect!(project.id)}
+          aria-label={`Select ${project.clientName}`}
+          className="w-4 h-4 rounded border-orbit-border accent-orbit-accent cursor-pointer"
+        />
+      )}
+
       {/* Client */}
       <div className="flex items-center gap-3 min-w-0">
         <div className="w-8 h-8 rounded-lg bg-orbit-accent/20 border border-orbit-accent/30 flex items-center justify-center text-orbit-accent font-semibold text-xs shrink-0">
@@ -104,7 +131,8 @@ export default function ProjectRow({ project, onDelete, onRename }: Props) {
               </h3>
             </Link>
           )}
-          <p className="text-orbit-tertiary text-xs mt-0.5 truncate">{domain}</p>
+          {/* v7.584: on the selected tint the tertiary ink drops to 2.25:1 in dark, so a selected row uses secondary */}
+          <p className={`${selected ? 'text-orbit-secondary' : 'text-orbit-tertiary'} text-xs mt-0.5 truncate`}>{domain}</p>
         </div>
       </div>
 

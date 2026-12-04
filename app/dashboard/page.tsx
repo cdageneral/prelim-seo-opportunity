@@ -5,7 +5,8 @@ import Link from 'next/link';
 import ThemeToggle from '@/components/ThemeToggle';
 import NewProjectModal from '@/components/dashboard/NewProjectModal';
 import ProjectCard from '@/components/dashboard/ProjectCard';
-import ProjectRow from '@/components/dashboard/ProjectRow';
+import ProjectRow, { projectRowGrid } from '@/components/dashboard/ProjectRow';
+import BulkDeleteBar, { type BulkDeleteResult } from '@/components/dashboard/BulkDeleteBar';
 import {
   filterProjects, sortProjects, readStoredView, writeStoredView,
   type ViewMode, type SortKey, type SortDir,
@@ -38,6 +39,9 @@ export default function DashboardPage() {
   const [query, setQuery]     = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
+  // v7.584: bulk selection on the list view (ids). Pruned to what is visible so a
+  // hidden-by-search project is never deleted by a select-all the user can't see.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   async function fetchProjects() {
     const res  = await fetch('/api/projects');
@@ -98,6 +102,43 @@ export default function DashboardPage() {
 
   const isAdmin = me?.role === 'owner' || me?.role === 'admin';
   const showAdmin = isAdmin || !enforced;
+  // v7.584: mirrors the DELETE route's rule — when auth is enforced only owner/admin may delete.
+  const canBulkDelete = !enforced || isAdmin;
+
+  // v7.584: the selection only ever holds ids that are on screen right now.
+  const visibleIds = useMemo(() => visible.map(p => p.id), [visible]);
+  const selectedVisible = useMemo(
+    () => selectedIds.filter(id => visibleIds.includes(id)),
+    [selectedIds, visibleIds],
+  );
+  useEffect(() => {
+    if (selectedVisible.length !== selectedIds.length) setSelectedIds(selectedVisible);
+  }, [selectedVisible, selectedIds]);
+  useEffect(() => { if (view !== 'list') setSelectedIds([]); }, [view]);
+
+  const allSelected  = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
+  const someSelected = selectedVisible.length > 0 && !allSelected;
+
+  function toggleSelect(id: string) {
+    setSelectedIds(s => (s.includes(id) ? s.filter(x => x !== id) : s.concat(id)));
+  }
+  function toggleSelectAll() {
+    setSelectedIds(allSelected ? [] : visibleIds.slice());
+  }
+
+  /** v7.584: one DELETE per project through the existing route (same access gate + activity log). */
+  async function deleteOne(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/projects/${id}`, { method: 'DELETE' });
+      return res.ok;
+    } catch { return false; }
+  }
+
+  function applyBulkResult(r: BulkDeleteResult) {
+    const gone = r.deleted;
+    setProjects(p => p.filter(x => !gone.includes(x.id)));
+    setSelectedIds(r.failed);   // failures stay ticked so they can be retried
+  }
 
   async function handleDelete(id: string) {
     await fetch(`/api/projects/${id}`, { method: 'DELETE' });
@@ -267,8 +308,27 @@ export default function DashboardPage() {
           <NoMatches query={query} onClear={() => setQuery('')} />
         ) : view === 'list' ? (
           <div className="orbit-card overflow-hidden p-0">
+            {/* v7.584: bulk actions — appears once anything is ticked */}
+            {canBulkDelete && selectedVisible.length > 0 && (
+              <BulkDeleteBar
+                selected={visible.filter(p => selectedVisible.includes(p.id))}
+                onClear={() => setSelectedIds([])}
+                deleteOne={deleteOne}
+                onDone={applyBulkResult}
+              />
+            )}
             {/* Column headers — click to sort */}
-            <div className="hidden md:grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)_5.5rem_5rem_2rem] items-center gap-3 px-4 py-2 border-b border-orbit-border bg-orbit-muted/40">
+            <div className={`hidden md:grid ${projectRowGrid(canBulkDelete)} items-center gap-3 px-4 py-2 border-b border-orbit-border bg-orbit-muted/40`}>
+              {canBulkDelete && (
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  ref={el => { if (el) el.indeterminate = someSelected; }}
+                  onChange={toggleSelectAll}
+                  aria-label={allSelected ? 'Deselect all projects' : 'Select all projects'}
+                  className="w-4 h-4 rounded border-orbit-border accent-orbit-accent cursor-pointer"
+                />
+              )}
               <SortHeader label="Client"   sortKey="name"     active={sortKey} dir={sortDir} onClick={toggleSort} />
               <SortHeader label="Industry" sortKey="industry" active={sortKey} dir={sortDir} onClick={toggleSort} />
               <SortHeader label="Status"   sortKey="status"   active={sortKey} dir={sortDir} onClick={toggleSort} />
@@ -281,6 +341,8 @@ export default function DashboardPage() {
                 project={p}
                 onDelete={handleDelete}
                 onRename={handleRename}
+                selected={canBulkDelete && selectedVisible.includes(p.id)}
+                onToggleSelect={canBulkDelete ? toggleSelect : undefined}
               />
             ))}
           </div>
